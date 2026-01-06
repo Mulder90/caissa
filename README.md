@@ -4,7 +4,7 @@ Analyze your Lichess games to identify recurring weakness patterns and get coach
 
 ## Prerequisites
 
-- **Python 3.11+**
+- **Python 3.13+**
 - **Stockfish** chess engine (install via `brew install stockfish` on macOS)
 - **uv** package manager (recommended) or pip
 
@@ -80,14 +80,27 @@ caissa fetch games YOUR_USERNAME --time-control rapid --since 2024-01-01
 caissa fetch game GAME_ID
 ```
 
-### Phase 3-6: Analysis & Reports (Coming Soon)
+### Phase 3-4: Analysis
 
 ```bash
-# Analyze games (not yet implemented)
+# Analyze all fetched games with Stockfish
 caissa analyze
 
+# Analyze a specific game
+caissa analyze game GAME_ID --depth 18
+
+# Re-analyze already analyzed games
+caissa analyze --force
+```
+
+### Phase 5-6: Pattern Detection & Reports (Coming Soon)
+
+```bash
 # View weakness patterns (not yet implemented)
 caissa report summary
+
+# Generate LLM prompts (not yet implemented)
+caissa report prompt missed_fork
 ```
 
 ## Development
@@ -119,10 +132,14 @@ caissa/
 │   ├── patterns/     # Pattern detection
 │   ├── synthesis/    # LLM prompt generation
 │   └── persistence/  # SQLite database
-├── data/books/       # Opening books (auto-downloaded)
+├── docs/             # Documentation
 ├── tests/
 └── PLAN.md           # Implementation roadmap
 ```
+
+**User data** is stored in `~/.local/share/caissa/`:
+- `caissa.db` - SQLite database
+- `books/gm2600.bin` - Opening book (auto-downloaded)
 
 ## Configuration
 

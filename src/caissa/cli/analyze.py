@@ -8,8 +8,14 @@ from rich.table import Table
 from caissa.analysis.evaluator import PositionEvaluator
 from caissa.core.config import get_config
 from caissa.core.models import MoveQuality
+from caissa.patterns.detector import PatternDetector
 from caissa.persistence.database import init_database
-from caissa.persistence.repository import GameRepository, PositionRepository
+from caissa.persistence.repository import (
+    GameRepository,
+    MistakeRepository,
+    PatternRepository,
+    PositionRepository,
+)
 
 app = typer.Typer()
 console = Console()
@@ -60,6 +66,9 @@ def analyze(
 
     game_repo = GameRepository()
     pos_repo = PositionRepository()
+    mistake_repo = MistakeRepository()
+    pattern_repo = PatternRepository()
+    detector = PatternDetector()
 
     # Get games to analyze
     target_username = username or config.lichess.username
@@ -110,9 +119,10 @@ def analyze(
                         pct = int(current / total * 100) if total > 0 else 0
                         progress.update(task, completed=pct)
 
-                    # Clear existing positions if re-analyzing
+                    # Clear existing data if re-analyzing
                     if force:
                         pos_repo.delete_by_game(game.id)
+                        mistake_repo.delete_by_game(game.id)
 
                     # Analyze the game
                     positions = evaluator.evaluate_game(
@@ -124,6 +134,11 @@ def analyze(
                     # Save positions
                     if positions:
                         pos_repo.save_batch(positions)
+
+                        # Detect and save mistakes
+                        mistakes = detector.detect_mistakes(game, positions)
+                        if mistakes:
+                            mistake_repo.save_batch(mistakes)
 
                     # Mark game as analyzed
                     game_repo.mark_analyzed(game.id)
@@ -181,6 +196,42 @@ def analyze(
 
     console.print(table)
 
+    # Aggregate patterns for the player
+    if target_username:
+        console.print()
+        console.print("[cyan]Aggregating weakness patterns...[/cyan]")
+
+        # Get all mistakes for this user
+        all_mistakes = []
+        for game in games:
+            game_mistakes = mistake_repo.get_by_game(game.id)
+            all_mistakes.extend(game_mistakes)
+
+        if all_mistakes:
+            # Aggregate and save patterns
+            patterns = detector.aggregate_patterns(target_username, all_mistakes)
+            pattern_repo.delete_by_player(target_username)
+            for pattern in patterns:
+                pattern_repo.upsert(pattern)
+
+            # Show top patterns
+            console.print()
+            pattern_table = Table(title="Top Weakness Patterns")
+            pattern_table.add_column("Pattern", style="cyan")
+            pattern_table.add_column("Count", style="magenta")
+            pattern_table.add_column("Avg CP Loss", style="yellow")
+
+            for pattern in patterns[:5]:
+                pattern_name = pattern.pattern_type.value.replace("_", " ").title()
+                pattern_table.add_row(
+                    pattern_name,
+                    str(pattern.occurrence_count),
+                    f"{pattern.avg_centipawn_loss:.0f}",
+                )
+
+            console.print(pattern_table)
+            console.print("\nRun [cyan]caissa report summary[/cyan] for detailed analysis.")
+
 
 @app.command("game")
 def analyze_game(
@@ -198,6 +249,8 @@ def analyze_game(
 
     game_repo = GameRepository()
     pos_repo = PositionRepository()
+    mistake_repo = MistakeRepository()
+    detector = PatternDetector()
 
     game = game_repo.get_by_id(game_id)
     if game is None:
@@ -228,6 +281,7 @@ def analyze_game(
 
                 # Clear existing and re-analyze
                 pos_repo.delete_by_game(game.id)
+                mistake_repo.delete_by_game(game.id)
 
                 positions = evaluator.evaluate_game(
                     game,
@@ -236,6 +290,12 @@ def analyze_game(
                 )
 
                 pos_repo.save_batch(positions)
+
+                # Detect patterns
+                mistakes = detector.detect_mistakes(game, positions)
+                if mistakes:
+                    mistake_repo.save_batch(mistakes)
+
                 game_repo.mark_analyzed(game.id)
 
     except Exception as e:
@@ -272,16 +332,19 @@ def analyze_game(
 
     console.print(table)
 
-    # Show mistakes
-    mistakes = [
+    # Show mistakes with detected patterns
+    bad_moves = [
         p for p in player_positions if p.move_quality in [MoveQuality.MISTAKE, MoveQuality.BLUNDER]
     ]
 
-    if mistakes:
+    if bad_moves and mistakes:
         console.print()
         console.print("[bold]Key Mistakes[/bold]")
 
-        for p in mistakes[:5]:  # Show top 5
+        # Create a lookup from position_id to mistake
+        mistake_lookup = {m.position_id: m for m in mistakes}
+
+        for p in bad_moves[:5]:  # Show top 5
             quality_color = "red" if p.move_quality == MoveQuality.BLUNDER else "yellow"
             quality_val = p.move_quality.value
             console.print(
@@ -290,5 +353,114 @@ def analyze_game(
             console.print(f"    Best: [green]{p.best_move_san}[/green]")
             console.print(f"    Eval drop: {p.eval_drop:.0f} cp")
             console.print(f"    Phase: {p.phase.value}")
+
+            # Show detected pattern
+            if p.id and p.id in mistake_lookup:
+                m = mistake_lookup[p.id]
+                pattern_name = m.category.value.replace("_", " ").title()
+                console.print(f"    Pattern: [magenta]{pattern_name}[/magenta]")
+                if m.is_time_trouble:
+                    console.print("    [yellow]⚠ Time trouble[/yellow]")
+
             if p.clock_seconds:
                 console.print(f"    Clock: {p.clock_seconds}s")
+
+
+@app.command("patterns")
+def detect_patterns(
+    username: str | None = typer.Option(
+        None,
+        "--username",
+        "-u",
+        help="Username to detect patterns for (default: from config)",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        "-f",
+        help="Re-detect patterns even if already computed",
+    ),
+) -> None:
+    """Detect weakness patterns from analyzed games.
+
+    This command runs pattern detection on already-analyzed games without
+    re-running Stockfish analysis. Useful for updating patterns after code changes.
+    """
+    config = get_config()
+    init_database()
+
+    target_username = username or config.lichess.username
+    if not target_username:
+        console.print("[red]Error: No username specified.[/red]")
+        console.print("Set username with: caissa config set lichess.username YOUR_USERNAME")
+        raise typer.Exit(1)
+
+    game_repo = GameRepository()
+    pos_repo = PositionRepository()
+    mistake_repo = MistakeRepository()
+    pattern_repo = PatternRepository()
+    detector = PatternDetector()
+
+    # Get analyzed games
+    games = game_repo.get_all(username=target_username, analyzed_only=True)
+
+    if not games:
+        console.print("[yellow]No analyzed games found.[/yellow]")
+        console.print("Run 'caissa analyze' first to analyze games with Stockfish.")
+        return
+
+    console.print(f"[cyan]Detecting patterns in {len(games)} games for {target_username}...[/cyan]")
+    console.print()
+
+    all_mistakes = []
+
+    for game_idx, game in enumerate(games):
+        # Get positions for this game
+        positions = pos_repo.get_by_game(game.id)
+
+        if not positions:
+            continue
+
+        # Always clear existing mistakes before re-detecting
+        # (patterns command is meant to re-run detection)
+        mistake_repo.delete_by_game(game.id)
+
+        # Detect mistakes
+        game_mistakes = detector.detect_mistakes(game, positions)
+
+        if game_mistakes:
+            mistake_repo.save_batch(game_mistakes)
+            all_mistakes.extend(game_mistakes)
+
+        # Progress indicator
+        if (game_idx + 1) % 10 == 0:
+            console.print(f"  Processed {game_idx + 1}/{len(games)} games...")
+
+    console.print()
+    console.print(f"[green]Detected {len(all_mistakes)} mistakes in {len(games)} games.[/green]")
+
+    # Aggregate patterns
+    if all_mistakes:
+        patterns = detector.aggregate_patterns(target_username, all_mistakes)
+        pattern_repo.delete_by_player(target_username)
+        for pattern in patterns:
+            pattern_repo.upsert(pattern)
+
+        # Show results
+        console.print()
+        pattern_table = Table(title="Weakness Patterns")
+        pattern_table.add_column("Pattern", style="cyan")
+        pattern_table.add_column("Count", style="magenta")
+        pattern_table.add_column("Avg CP Loss", style="yellow")
+        pattern_table.add_column("Total CP Loss", style="red")
+
+        for pattern in patterns:
+            pattern_name = pattern.pattern_type.value.replace("_", " ").title()
+            pattern_table.add_row(
+                pattern_name,
+                str(pattern.occurrence_count),
+                f"{pattern.avg_centipawn_loss:.0f}",
+                f"{pattern.total_centipawn_loss:.0f}",
+            )
+
+        console.print(pattern_table)

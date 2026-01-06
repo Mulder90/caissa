@@ -6,7 +6,7 @@ A CLI/TUI tool that analyzes your Lichess games to identify recurring weakness p
 
 ## Key Decisions
 
-- **Python 3.11+** with modern type hints
+- **Python 3.13+** with modern type hints
 - **MVP first** - core pipeline, then TUI
 - **Stockfish required** - for accurate evaluation
 - **Opening book auto-download** - `caissa init` fetches gm2600.bin
@@ -70,11 +70,26 @@ A CLI/TUI tool that analyzes your Lichess games to identify recurring weakness p
 
 **Test:** `caissa analyze game <ID> --depth 10` works
 
-### Phase 5: Pattern Detection ⏳ PENDING
-- [ ] Pattern categories (`patterns/categories.py`)
-- [ ] Tactical detector (`patterns/tactical.py`)
-- [ ] Time trouble detector (`patterns/time_trouble.py`)
-- [ ] Main detector (`patterns/detector.py`)
+### Phase 5: Pattern Detection ✅ COMPLETE
+- [x] Pattern categories (already in `core/models.py` as `PatternCategory` enum)
+- [x] Tactical detector (`patterns/tactical.py`)
+  - Fork detection (piece attacks 2+ valuable pieces)
+  - Pin detection (piece creates absolute pin)
+  - Skewer detection (reverse pin)
+  - Hanging piece detection
+  - Missed mate detection (from eval)
+- [x] Time trouble detector (`patterns/time_trouble.py`)
+  - Time trouble blunders (clock < 30s)
+  - Premature moves (< 3s + blunder)
+- [x] Main detector (`patterns/detector.py`)
+  - Classifies mistakes by pattern type
+  - Builds rich context for LLM prompts
+  - Aggregates patterns across games
+- [x] CLI integration (`cli/analyze.py`)
+  - `caissa analyze` now detects patterns automatically
+  - `caissa analyze patterns` for re-running pattern detection
+
+**Test:** `caissa analyze patterns` shows detected weakness patterns
 
 ### Phase 6: Reporting ⏳ PENDING
 - [ ] LLM prompt builder (`synthesis/prompts.py`)
@@ -134,9 +149,13 @@ caissa/
 │       ├── __init__.py
 │       ├── database.py      # SQLite management
 │       └── repository.py    # Data access layer
-├── data/
-│   └── books/               # Opening books (auto-downloaded)
+├── docs/
+│   └── architecture.md      # Architecture documentation
 └── tests/
+
+# User data stored in ~/.local/share/caissa/
+#   ├── caissa.db            # SQLite database
+#   └── books/gm2600.bin     # Opening book (auto-downloaded)
 ```
 
 ---
