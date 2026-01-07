@@ -235,10 +235,10 @@ src/caissa/
 │
 ├── cli/                    # Command-line interface
 │   ├── main.py            # Typer app entry point
-│   ├── config.py          # caissa init, caissa config
+│   ├── config.py          # caissa init, caissa config show/set
 │   ├── fetch.py           # caissa fetch games/game
-│   ├── analyze.py         # caissa analyze
-│   └── report.py          # caissa report summary/game/prompt
+│   ├── analyze.py         # caissa analyze, analyze game, analyze patterns
+│   └── report.py          # caissa report summary/game
 │
 ├── core/                   # Core types and config
 │   ├── config.py          # Pydantic settings, TOML loading
@@ -257,10 +257,10 @@ src/caissa/
 │   └── evaluator.py       # Combines parsing + engine + book
 │
 ├── patterns/               # Pattern detection
-│   ├── categories.py      # PatternCategory enum
-│   ├── detector.py        # Main pattern coordinator
-│   ├── tactical.py        # Fork, pin, skewer, mate detection
-│   └── time_trouble.py    # Clock-correlated blunders
+│   ├── detector.py        # Main pattern coordinator, aggregation
+│   ├── tactical.py        # Fork, pin, skewer, mate, hanging piece detection
+│   └── time_trouble.py    # Clock-correlated blunders, premature moves
+│   # Note: PatternCategory enum is in core/models.py
 │
 ├── synthesis/              # LLM output generation
 │   └── prompts.py         # Structured JSON + prompt templates

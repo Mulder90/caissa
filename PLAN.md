@@ -91,9 +91,15 @@ A CLI/TUI tool that analyzes your Lichess games to identify recurring weakness p
 
 **Test:** `caissa analyze patterns` shows detected weakness patterns
 
-### Phase 6: Reporting ⏳ PENDING
-- [ ] LLM prompt builder (`synthesis/prompts.py`)
-- [ ] Report commands (`cli/report.py`)
+### Phase 6: Reporting ✅ PARTIAL
+- [x] Report commands (`cli/report.py`)
+  - `caissa report summary` - pattern summary with impact scores
+  - `caissa report game <ID>` - detailed single game report
+  - Rich terminal output with tables and formatting
+  - JSON export for both commands
+- [ ] LLM prompt builder (`synthesis/prompts.py`) - pending
+
+**Test:** `caissa report summary` and `caissa report game <ID>` work
 
 ### Phase 7: TUI ⏳ POST-MVP
 - [ ] Textual app
@@ -139,9 +145,8 @@ caissa/
 │   ├── patterns/
 │   │   ├── __init__.py
 │   │   ├── detector.py      # Main pattern detector
-│   │   ├── tactical.py      # Fork, pin, skewer detection
-│   │   ├── time_trouble.py  # Clock-correlated errors
-│   │   └── categories.py    # Pattern taxonomy
+│   │   ├── tactical.py      # Fork, pin, skewer, mate detection
+│   │   └── time_trouble.py  # Clock-correlated errors
 │   ├── synthesis/
 │   │   ├── __init__.py
 │   │   └── prompts.py       # LLM prompt generation
@@ -164,30 +169,39 @@ caissa/
 
 ```bash
 # Setup
-caissa init                          # Initialize: download book, init DB, configure
-caissa config show                   # Show configuration
-caissa config set <key> <value>      # Set config value
+caissa init                              # Initialize: download book, init DB, configure
+caissa config show                       # Show configuration
+caissa config set <key> <value>          # Set config value
 
 # Fetch games
-caissa fetch games [USERNAME]        # Fetch games from Lichess
-  --since DATE                       # Games after date (YYYY-MM-DD)
-  --max N                            # Max games to fetch (default: 100)
-  --time-control TC                  # bullet|blitz|rapid|classical|all
-  --rated/--all-games                # Rated only (default) or all
-caissa fetch game <GAME_ID>          # Fetch single game by ID
+caissa fetch games [USERNAME]            # Fetch games from Lichess
+  --since DATE                           # Games after date (YYYY-MM-DD)
+  --max N                                # Max games to fetch (default: 100)
+  --time-control TC                      # bullet|blitz|rapid|classical|all
+  --rated/--all-games                    # Rated only (default) or all
+caissa fetch game <GAME_ID>              # Fetch single game by ID
 
-# Analysis (Phase 4)
-caissa analyze                       # Analyze fetched games
-  --depth N                          # Stockfish depth (default: 18)
-  --force                            # Re-analyze already analyzed games
+# Analysis
+caissa analyze                           # Analyze fetched games with Stockfish
+  --depth N                              # Stockfish depth (default: 18)
+  --force                                # Re-analyze already analyzed games
+  --max N                                # Max games to analyze
+  --username USER                        # Analyze specific user's games
+caissa analyze game <GAME_ID>            # Analyze a single game
+  --depth N                              # Stockfish depth
+caissa analyze patterns                  # Re-run pattern detection only (no Stockfish)
+  --username USER                        # For specific user
 
-# Reports (Phase 6)
-caissa report summary                # Pattern-centric weakness report
-  --top N                            # Top N patterns
-  --format rich|json|md
-caissa report game <GAME_ID>         # Single game analysis
-caissa report prompt <PATTERN>       # Generate LLM prompt for pattern
-  --output FILE                      # Write to file instead of stdout
+# Reports
+caissa report summary                    # Pattern summary across all games
+  --top N                                # Show top N patterns (default: 10)
+  --format rich|json                     # Output format
+  --username USER                        # For specific user
+caissa report game <GAME_ID>             # Detailed single game report
+  --format rich|json                     # Output format
+  --all                                  # Show all moves, not just mistakes
+caissa report prompt <PATTERN>           # Generate LLM prompt (coming soon)
+  --output FILE                          # Write to file instead of stdout
 ```
 
 ---
@@ -259,22 +273,30 @@ CREATE TABLE patterns (
 
 ---
 
-## Pattern Categories (MVP)
+## Pattern Categories
 
-### Tactical
+### Tactical (detected from best move analysis)
+- `missed_tactic` - Generic tactical miss with high centipawn loss
+- `missed_mate` - Had winning checkmate but missed it (eval > 9000 cp)
 - `missed_fork` - Best move attacks 2+ valuable pieces
-- `missed_pin` - Best move creates pin
-- `missed_mate` - Missed checkmate
-- `hanging_piece` - Left piece undefended
+- `missed_pin` - Best move creates absolute pin through king
+- `missed_skewer` - Best move is a skewer (reverse pin)
+- `hanging_piece` - Left a piece undefended and attackable
 
-### Time Trouble
+### Time Trouble (detected from clock data)
 - `time_trouble_blunder` - Blunder with < 30s on clock
-- `premature_move` - < 3s move that blunders
+- `premature_move` - Moved too quickly (< 3s) and made an error
 
-### Positional (by phase)
-- `opening_error` - Significant eval drop in opening
-- `middlegame_error` - Significant eval drop in middlegame
-- `endgame_error` - Significant eval drop in endgame
+### Positional (fallback by phase)
+- `opening_error` - Error in opening phase (no tactical pattern detected)
+- `middlegame_error` - Error in middlegame phase
+- `endgame_error` - Error in endgame phase
+
+### Priority Order
+Patterns are classified in this priority order:
+1. **Tactical** - Most specific (missed_mate > missed_fork > missed_pin > etc.)
+2. **Time trouble** - If no tactical pattern but time-related
+3. **Phase-based** - Fallback when no other pattern detected
 
 ---
 
