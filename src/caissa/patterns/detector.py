@@ -13,7 +13,11 @@ from caissa.core.models import (
     Position,
 )
 from caissa.patterns.tactical import classify_tactical_pattern
-from caissa.patterns.time_trouble import classify_time_pattern, get_time_context, is_time_trouble
+from caissa.patterns.time_trouble import (
+    classify_time_pattern,
+    get_time_context,
+    is_time_trouble,
+)
 
 
 class PatternDetector:
@@ -72,8 +76,13 @@ class PatternDetector:
             return None
 
         # Check time patterns (record as flag, not primary category)
-        time_pattern = classify_time_pattern(position)
-        time_trouble = is_time_trouble(position)
+        # Pass time control info for relative threshold calculation
+        time_pattern = classify_time_pattern(
+            position, game.time_control, game.time_control_category
+        )
+        time_trouble = is_time_trouble(
+            position, game.time_control, game.time_control_category
+        )
 
         # Check tactical patterns
         tactical_pattern, tactical_motif = classify_tactical_pattern(position, board)

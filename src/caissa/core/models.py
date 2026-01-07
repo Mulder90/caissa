@@ -45,13 +45,16 @@ class MoveQuality(str, Enum):
 class PatternCategory(str, Enum):
     """Weakness pattern categories."""
 
-    # Tactical
+    # Tactical - missed opportunities
     MISSED_FORK = "missed_fork"
     MISSED_PIN = "missed_pin"
     MISSED_SKEWER = "missed_skewer"
     MISSED_MATE = "missed_mate"
-    HANGING_PIECE = "hanging_piece"
+    MISSED_HANGING_PIECE = "missed_hanging_piece"  # Opponent had hanging piece
     MISSED_TACTIC = "missed_tactic"
+
+    # Tactical - left piece vulnerable
+    LEFT_PIECE_HANGING = "left_piece_hanging"  # Player left own piece undefended
 
     # Time trouble
     TIME_TROUBLE_BLUNDER = "time_trouble_blunder"
