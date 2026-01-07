@@ -59,5 +59,14 @@ def init() -> None:
     run_init()
 
 
+@app.command()
+def tui() -> None:
+    """Launch interactive TUI for browsing games and patterns."""
+    from caissa.tui.app import CaissaApp
+
+    tui_app = CaissaApp()
+    tui_app.run()
+
+
 if __name__ == "__main__":
     app()
